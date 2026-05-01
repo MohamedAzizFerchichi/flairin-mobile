@@ -9,7 +9,7 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#122033"
     },
     "assetBundlePatterns": [
       "**/*"
@@ -25,7 +25,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#667eea"
+        "backgroundColor": "#122033"
       },
       "package": "com.flairin.mobile",
       "permissions": [
@@ -40,7 +40,7 @@
     "scheme": "flairin",
     "extra": {
       "eas": {
-        "projectId": "your-project-id-here"
+        "projectId": "49876a25-692a-4183-9ada-fedb1138dbb7"
       }
     },
     "plugins": [

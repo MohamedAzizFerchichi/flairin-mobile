@@ -1,44 +1,60 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  ScrollView,
-  StyleSheet,
-  Image,
-  TouchableOpacity,
   ActivityIndicator,
-  Dimensions,
   FlatList,
+  Image,
   Linking,
+  Platform,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
 } from 'react-native';
-import Animated, { FadeIn, SlideInDown } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
-  Instagram,
-  Youtube,
-  Twitter,
+  ArrowLeft,
   Globe,
   Heart,
-  Eye,
-  ArrowLeft,
+  Instagram,
+  Twitter,
+  Youtube,
 } from 'lucide-react-native';
-import { supabase } from '../lib/supabase';
+import { NavigationProp } from '@react-navigation/native';
+import EmptyState from '../components/EmptyState';
 import { useAuth } from '../contexts/AuthContext';
-import { Profile, CreatorContent } from '../types';
-import { NavigationProp, RouteProp } from '@react-navigation/native';
+import { supabase } from '../lib/supabase';
+import {
+  formatMetric,
+  getContentWidth,
+  getCreatorColumns,
+  gradients,
+  palette,
+  radii,
+  shadows,
+  spacing,
+} from '../theme';
+import { CreatorContent, Profile } from '../types';
 
-const { width } = Dimensions.get('window');
-const ITEM_WIDTH = (width - 48) / 3;
-
-interface CreatorProfileScreenProps {
-  navigation: NavigationProp<any>;
-  route: RouteProp<{ params: { userId: string } }, 'params'>;
-}
+const TOP_INSET = Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0;
 
 export default function CreatorProfileScreen({
   navigation,
   route,
-}: CreatorProfileScreenProps) {
+}: {
+  navigation: NavigationProp<any>;
+  route: any;
+}) {
+  const { width } = useWindowDimensions();
+  const contentWidth = getContentWidth(width, 920);
+  const gridColumns = getCreatorColumns(width);
+  const gridGap = spacing.sm;
+  const gridItemSize =
+    (contentWidth - gridGap * (gridColumns - 1)) / gridColumns;
+
   const { userId } = route.params;
   const { user } = useAuth();
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -65,7 +81,10 @@ export default function CreatorProfileScreen({
         .eq('user_id', userId)
         .single();
 
-      if (error) throw error;
+      if (error) {
+        throw error;
+      }
+
       setProfile(data);
     } catch (error) {
       console.error('Error fetching profile:', error);
@@ -97,8 +116,11 @@ export default function CreatorProfileScreen({
         .eq('is_active', true)
         .order('created_at', { ascending: false });
 
-      if (error) throw error;
-      setContents(data || [] );
+      if (error) {
+        throw error;
+      }
+
+      setContents(data || []);
     } catch (error) {
       console.error('Error fetching contents:', error);
     }
@@ -125,7 +147,9 @@ export default function CreatorProfileScreen({
   };
 
   const checkFollowing = async () => {
-    if (!user) return;
+    if (!user) {
+      return;
+    }
 
     try {
       const { data, error } = await supabase
@@ -158,7 +182,7 @@ export default function CreatorProfileScreen({
           .eq('following_user_id', userId);
 
         setIsFollowing(false);
-        setFollowerCount((prev) => Math.max(0, prev - 1));
+        setFollowerCount((previous) => Math.max(0, previous - 1));
       } else {
         await supabase.from('followers').insert({
           follower_user_id: user.id,
@@ -166,7 +190,7 @@ export default function CreatorProfileScreen({
         });
 
         setIsFollowing(true);
-        setFollowerCount((prev) => prev + 1);
+        setFollowerCount((previous) => previous + 1);
       }
     } catch (error) {
       console.error('Error toggling follow:', error);
@@ -174,14 +198,17 @@ export default function CreatorProfileScreen({
   };
 
   const openSocialLink = (url: string | null) => {
-    if (!url) return;
+    if (!url) {
+      return;
+    }
+
     Linking.openURL(url);
   };
 
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#667eea" />
+        <ActivityIndicator size="large" color={palette.accent} />
       </View>
     );
   }
@@ -194,22 +221,42 @@ export default function CreatorProfileScreen({
     );
   }
 
-  const renderContentItem = ({ item, index }: { item: CreatorContent; index: number }) => {
+  const renderContentItem = ({
+    item,
+    index,
+  }: {
+    item: CreatorContent;
+    index: number;
+  }) => {
     const thumbnail =
+      item.content_images?.find((image) => image.display_order === 0)?.image_url ||
       item.content_images?.[0]?.image_url ||
-      'https://via.placeholder.com/150?text=No+Image';
+      'https://via.placeholder.com/300x300?text=No+Image';
 
     return (
-      <Animated.View entering={FadeIn.delay(index * 50)}>
+      <Animated.View
+        entering={FadeInDown.delay(index * 55).duration(420)}
+        style={[styles.gridItem, { width: gridItemSize, height: gridItemSize * 1.04 }]}
+      >
         <TouchableOpacity
-          style={styles.gridItem}
-          onPress={() => navigation.navigate('ContentDetail', { contentId: item.id })}
+          activeOpacity={0.92}
+          onPress={() =>
+            navigation.navigate('ContentDetail', { contentId: item.id })
+          }
         >
-          <Image source={{ uri: thumbnail }} style={styles.gridImage} />
-          <View style={styles.gridOverlay}>
-            <View style={styles.gridStats}>
-              <Heart size={16} color="#fff" fill="#fff" />
-              <Text style={styles.gridStatText}>{item.like_count}</Text>
+          <View style={styles.gridCard}>
+            <Image source={{ uri: thumbnail }} style={styles.gridImage} />
+            <LinearGradient colors={gradients.overlay} style={styles.gridGradient} />
+            <View style={styles.gridFooter}>
+              <Text style={styles.gridTitle} numberOfLines={2}>
+                {item.title}
+              </Text>
+              <View style={styles.gridMetric}>
+                <Heart size={14} color={palette.white} fill={palette.white} />
+                <Text style={styles.gridMetricText}>
+                  {formatMetric(item.like_count)}
+                </Text>
+              </View>
             </View>
           </View>
         </TouchableOpacity>
@@ -217,128 +264,159 @@ export default function CreatorProfileScreen({
     );
   };
 
+  const socialLinks = [
+    {
+      key: 'instagram',
+      label: 'Instagram',
+      url: profile.social_instagram,
+      icon: <Instagram size={18} color="#d94870" />,
+    },
+    {
+      key: 'youtube',
+      label: 'YouTube',
+      url: profile.social_youtube,
+      icon: <Youtube size={18} color="#d93a2f" />,
+    },
+    {
+      key: 'twitter',
+      label: 'X / Twitter',
+      url: profile.social_twitter,
+      icon: <Twitter size={18} color={palette.ink} />,
+    },
+    {
+      key: 'site',
+      label: 'Website',
+      url: profile.social_tiktok,
+      icon: <Globe size={18} color={palette.sea} />,
+    },
+  ].filter((item) => !!item.url);
+
   return (
     <View style={styles.container}>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        {/* Header with background image */}
-        <View style={styles.headerSection}>
-          <Image
-            source={{
-              uri:
-                profile.background_image_url ||
-                'https://via.placeholder.com/600x200?text=Background',
-            }}
-            style={styles.backgroundImage}
-          />
-          <LinearGradient
-            colors={['transparent', 'rgba(0,0,0,0.7)']}
-            style={styles.gradient}
-          />
-          
+      <StatusBar barStyle="light-content" backgroundColor={palette.ink} />
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.shell, { width: contentWidth, paddingTop: TOP_INSET + spacing.md }]}>
           <TouchableOpacity
             style={styles.backButton}
             onPress={() => navigation.goBack()}
           >
-            <ArrowLeft size={24} color="#fff" />
+            <ArrowLeft size={20} color={palette.white} />
           </TouchableOpacity>
-        </View>
 
-        {/* Profile Info */}
-        <Animated.View entering={SlideInDown.duration(500)} style={styles.profileSection}>
-          <Image
-            source={{
-              uri:
-                profile.profile_image_url ||
-                'https://via.placeholder.com/100?text=User',
-            }}
-            style={styles.avatar}
-          />
+          <Animated.View entering={FadeIn.duration(500)} style={styles.heroCard}>
+            <Image
+              source={{
+                uri:
+                  profile.background_image_url ||
+                  'https://via.placeholder.com/1200x600?text=Creator',
+              }}
+              style={styles.heroImage}
+            />
+            <LinearGradient colors={gradients.overlay} style={styles.heroGradient} />
+          </Animated.View>
 
-          <Text style={styles.displayName}>{profile.display_name}</Text>
-          {profile.username && (
-            <Text style={styles.username}>@{profile.username}</Text>
-          )}
+          <Animated.View entering={FadeInDown.duration(450)} style={styles.profileCard}>
+            <View style={styles.profileTopRow}>
+              <Image
+                source={{
+                  uri:
+                    profile.profile_image_url ||
+                    'https://via.placeholder.com/100?text=User',
+                }}
+                style={styles.avatar}
+              />
 
-          {profile.bio && <Text style={styles.bio}>{profile.bio}</Text>}
-
-          {/* Stats */}
-          <View style={styles.statsContainer}>
-            <View style={styles.statItem}>
-              <Text style={styles.statNumber}>{contents.length}</Text>
-              <Text style={styles.statLabel}>Posts</Text>
+              {user && user.id !== userId ? (
+                <TouchableOpacity
+                  style={[
+                    styles.followButton,
+                    isFollowing && styles.followingButton,
+                  ]}
+                  onPress={handleFollow}
+                >
+                  <Text
+                    style={[
+                      styles.followButtonText,
+                      isFollowing && styles.followingButtonText,
+                    ]}
+                  >
+                    {isFollowing ? 'Following' : 'Follow'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
-            <View style={styles.statDivider} />
-            <View style={styles.statItem}>
-              <Text style={styles.statNumber}>{followerCount}</Text>
-              <Text style={styles.statLabel}>Followers</Text>
+
+            <Text style={styles.displayName}>
+              {profile.display_name || 'Creator'}
+            </Text>
+            <Text style={styles.username}>
+              {profile.username ? `@${profile.username}` : 'Creator profile'}
+            </Text>
+
+            {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
+
+            <View style={styles.statsRow}>
+              <View style={styles.statCard}>
+                <Text style={styles.statValue}>{formatMetric(contents.length)}</Text>
+                <Text style={styles.statLabel}>Posts</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Text style={styles.statValue}>{formatMetric(followerCount)}</Text>
+                <Text style={styles.statLabel}>Followers</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Text style={styles.statValue}>{formatMetric(followingCount)}</Text>
+                <Text style={styles.statLabel}>Following</Text>
+              </View>
             </View>
-            <View style={styles.statDivider} />
-            <View style={styles.statItem}>
-              <Text style={styles.statNumber}>{followingCount}</Text>
-              <Text style={styles.statLabel}>Following</Text>
+
+            {socialLinks.length > 0 ? (
+              <View style={styles.socialRow}>
+                {socialLinks.map((item) => (
+                  <TouchableOpacity
+                    key={item.key}
+                    style={styles.socialChip}
+                    onPress={() => openSocialLink(item.url as string)}
+                  >
+                    {item.icon}
+                    <Text style={styles.socialChipText}>{item.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : null}
+          </Animated.View>
+
+          <View style={styles.sectionHeading}>
+            <View>
+              <Text style={styles.sectionEyebrow}>Portfolio</Text>
+              <Text style={styles.sectionTitle}>Recent posts</Text>
+            </View>
+            <View style={styles.sectionBadge}>
+              <Text style={styles.sectionBadgeText}>{gridColumns} column</Text>
             </View>
           </View>
 
-          {/* Follow Button */}
-          {user && user.id !== userId && (
-            <TouchableOpacity
-              style={[
-                styles.followButton,
-                isFollowing && styles.followingButton,
-              ]}
-              onPress={handleFollow}
-            >
-              <Text
-                style={[
-                  styles.followButtonText,
-                  isFollowing && styles.followingButtonText,
-                ]}
-              >
-                {isFollowing ? 'Following' : 'Follow'}
-              </Text>
-            </TouchableOpacity>
+          {contents.length > 0 ? (
+            <FlatList
+              key={gridColumns}
+              data={contents}
+              renderItem={renderContentItem}
+              keyExtractor={(item) => item.id}
+              numColumns={gridColumns}
+              scrollEnabled={false}
+              columnWrapperStyle={gridColumns > 1 ? styles.gridRow : undefined}
+              contentContainerStyle={styles.gridList}
+            />
+          ) : (
+            <EmptyState
+              icon={<Globe size={34} color={palette.accent} />}
+              title="No posts yet"
+              description="This creator profile is ready, but the first content card has not gone live yet."
+            />
           )}
-
-          {/* Social Links */}
-          <View style={styles.socialLinks}>
-            {profile.social_instagram && (
-              <TouchableOpacity
-                style={styles.socialButton}
-                onPress={() => openSocialLink(profile.social_instagram)}
-              >
-                <Instagram size={24} color="#E4405F" />
-              </TouchableOpacity>
-            )}
-            {profile.social_youtube && (
-              <TouchableOpacity
-                style={styles.socialButton}
-                onPress={() => openSocialLink(profile.social_youtube)}
-              >
-                <Youtube size={24} color="#FF0000" />
-              </TouchableOpacity>
-            )}
-            {profile.social_twitter && (
-              <TouchableOpacity
-                style={styles.socialButton}
-                onPress={() => openSocialLink(profile.social_twitter)}
-              >
-                <Twitter size={24} color="#1DA1F2" />
-              </TouchableOpacity>
-            )}
-          </View>
-        </Animated.View>
-
-        {/* Content Grid */}
-        <View style={styles.contentSection}>
-          <Text style={styles.sectionTitle}>Posts</Text>
-          <FlatList
-            data={contents}
-            renderItem={renderContentItem}
-            keyExtractor={(item) => item.id}
-            numColumns={3}
-            scrollEnabled={false}
-            columnWrapperStyle={styles.gridRow}
-          />
         </View>
       </ScrollView>
     </View>
@@ -348,178 +426,259 @@ export default function CreatorProfileScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: palette.canvas,
+  },
+  scrollContent: {
+    paddingBottom: spacing.xxxl,
+  },
+  shell: {
+    alignSelf: 'center',
   },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: palette.canvas,
   },
   errorContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: palette.canvas,
   },
   errorText: {
     fontSize: 16,
-    color: '#999',
-  },
-  headerSection: {
-    height: 200,
-    position: 'relative',
-  },
-  backgroundImage: {
-    width: '100%',
-    height: 200,
-  },
-  gradient: {
-    position: 'absolute',
-    bottom: 0,
-    width: '100%',
-    height: 100,
+    color: palette.inkMuted,
   },
   backButton: {
     position: 'absolute',
-    top: 40,
-    left: 16,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    top: TOP_INSET + spacing.lg,
+    left: spacing.lg,
+    zIndex: 2,
+    width: 44,
+    height: 44,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(18, 32, 51, 0.46)',
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
   },
-  profileSection: {
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    marginTop: -50,
+  heroCard: {
+    height: 280,
+    borderRadius: radii.xl,
+    overflow: 'hidden',
+    backgroundColor: palette.canvasMuted,
+    marginBottom: spacing.xl,
+    ...shadows.card,
+  },
+  heroImage: {
+    width: '100%',
+    height: '100%',
+  },
+  heroGradient: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 180,
+  },
+  profileCard: {
+    marginTop: -90,
+    marginHorizontal: spacing.md,
+    backgroundColor: palette.surfaceStrong,
+    borderRadius: radii.xl,
+    padding: spacing.xl,
+    borderWidth: 1,
+    borderColor: palette.line,
+    ...shadows.card,
+  },
+  profileTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: spacing.md,
+    gap: spacing.md,
   },
   avatar: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
+    width: 108,
+    height: 108,
+    borderRadius: radii.pill,
     borderWidth: 4,
-    borderColor: '#fff',
-    marginBottom: 12,
+    borderColor: palette.surfaceStrong,
+    backgroundColor: palette.canvasMuted,
+  },
+  followButton: {
+    borderRadius: radii.pill,
+    backgroundColor: palette.ink,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  followingButton: {
+    backgroundColor: palette.surfaceTint,
+    borderWidth: 1,
+    borderColor: palette.lineStrong,
+  },
+  followButtonText: {
+    color: palette.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  followingButtonText: {
+    color: palette.ink,
   },
   displayName: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 4,
+    fontSize: 32,
+    lineHeight: 36,
+    fontWeight: '800',
+    color: palette.ink,
+    marginBottom: spacing.xs,
   },
   username: {
-    fontSize: 16,
-    color: '#666',
-    marginBottom: 12,
+    fontSize: 14,
+    fontWeight: '600',
+    color: palette.inkSoft,
+    marginBottom: spacing.md,
   },
   bio: {
-    fontSize: 14,
-    color: '#666',
-    textAlign: 'center',
-    marginBottom: 20,
-    lineHeight: 20,
+    fontSize: 15,
+    lineHeight: 24,
+    color: palette.inkMuted,
+    marginBottom: spacing.lg,
   },
-  statsContainer: {
+  statsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 20,
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginBottom: spacing.lg,
   },
-  statItem: {
-    alignItems: 'center',
-    paddingHorizontal: 20,
+  statCard: {
+    flexGrow: 1,
+    minWidth: 110,
+    borderRadius: radii.lg,
+    backgroundColor: palette.surfaceTint,
+    borderWidth: 1,
+    borderColor: palette.line,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
   },
-  statNumber: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#333',
+  statValue: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: palette.ink,
+    marginBottom: 2,
   },
   statLabel: {
     fontSize: 12,
-    color: '#999',
-    marginTop: 4,
+    fontWeight: '700',
+    color: palette.inkSoft,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
-  statDivider: {
-    width: 1,
-    height: 30,
-    backgroundColor: '#e0e0e0',
-  },
-  followButton: {
-    backgroundColor: '#667eea',
-    paddingHorizontal: 40,
-    paddingVertical: 12,
-    borderRadius: 25,
-    marginBottom: 16,
-  },
-  followingButton: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#667eea',
-  },
-  followButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  followingButtonText: {
-    color: '#667eea',
-  },
-  socialLinks: {
+  socialRow: {
     flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 16,
-    marginBottom: 20,
+    flexWrap: 'wrap',
+    gap: spacing.sm,
   },
-  socialButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#f5f5f5',
-    justifyContent: 'center',
+  socialChip: {
+    flexDirection: 'row',
     alignItems: 'center',
+    borderRadius: radii.pill,
+    backgroundColor: palette.surface,
+    borderWidth: 1,
+    borderColor: palette.line,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
-  contentSection: {
-    padding: 16,
+  socialChipText: {
+    marginLeft: spacing.xs,
+    color: palette.ink,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  sectionHeading: {
+    marginTop: spacing.xl,
+    marginBottom: spacing.lg,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+  },
+  sectionEyebrow: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    color: palette.inkSoft,
+    marginBottom: spacing.xs,
   },
   sectionTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 16,
+    fontSize: 28,
+    lineHeight: 32,
+    fontWeight: '800',
+    color: palette.ink,
+  },
+  sectionBadge: {
+    borderRadius: radii.pill,
+    backgroundColor: palette.surface,
+    borderWidth: 1,
+    borderColor: palette.line,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  sectionBadgeText: {
+    color: palette.inkMuted,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  gridList: {
+    paddingBottom: spacing.lg,
   },
   gridRow: {
-    justifyContent: 'flex-start',
-    gap: 4,
+    justifyContent: 'space-between',
   },
   gridItem: {
-    width: ITEM_WIDTH,
-    height: ITEM_WIDTH,
-    marginBottom: 4,
+    marginBottom: spacing.md,
+  },
+  gridCard: {
+    flex: 1,
+    borderRadius: radii.lg,
+    overflow: 'hidden',
+    backgroundColor: palette.canvasMuted,
+    borderWidth: 1,
+    borderColor: palette.line,
+    ...shadows.soft,
   },
   gridImage: {
     width: '100%',
     height: '100%',
-    backgroundColor: '#e0e0e0',
+    backgroundColor: palette.canvasMuted,
   },
-  gridOverlay: {
+  gridGradient: {
     position: 'absolute',
-    top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.3)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    opacity: 0,
+    height: 120,
   },
-  gridStats: {
+  gridFooter: {
+    position: 'absolute',
+    left: spacing.md,
+    right: spacing.md,
+    bottom: spacing.md,
+  },
+  gridTitle: {
+    color: palette.white,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
+    marginBottom: spacing.xs,
+  },
+  gridMetric: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  gridStatText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: 'bold',
-    marginLeft: 4,
+  gridMetricText: {
+    marginLeft: spacing.xs,
+    color: palette.white,
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

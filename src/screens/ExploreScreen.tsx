@@ -1,96 +1,88 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  FlatList,
-  StyleSheet,
-  TouchableOpacity,
-  Image,
-  Dimensions,
   ActivityIndicator,
+  FlatList,
+  Image,
+  Platform,
   RefreshControl,
   SafeAreaView,
-  Platform,
   StatusBar,
-  TouchableWithoutFeedback,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
 } from 'react-native';
 import { Video, ResizeMode } from 'expo-av';
 import Animated, {
   FadeInDown,
-  FadeInUp,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { Heart, Eye, Play, LogOut, Search } from 'lucide-react-native';
-import { supabase } from '../lib/supabase';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Eye, Heart, LogOut, Search } from 'lucide-react-native';
+import EmptyState from '../components/EmptyState';
 import { useAuth } from '../contexts/AuthContext';
+import { supabase } from '../lib/supabase';
+import {
+  formatMetric,
+  getContentWidth,
+  getExploreColumns,
+  gradients,
+  palette,
+  radii,
+  shadows,
+  spacing,
+} from '../theme';
 import { ContentWithCreator } from '../types';
 import { NavigationProp } from '@react-navigation/native';
 
-const { width } = Dimensions.get('window');
-const TOP_INSET = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 44;
-// Increase bottom inset on Android to account for navigation bar height
-const BOTTOM_INSET = Platform.OS === 'ios' ? 34 : 80;
-const ITEM_WIDTH = (width - 48) / 2;
+const TOP_INSET = Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0;
+const PAGE_SIZE = 10;
 
 interface ExploreScreenProps {
   navigation: NavigationProp<any>;
 }
 
-function PreviewVideo({ uri, poster }: { uri: string; poster?: string }) {
-  const videoRef = useRef<Video | null>(null);
-  const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
-  const timeoutRef = useRef<number | null>(null);
+function PreviewVideo({
+  uri,
+  poster,
+  height,
+  shouldPlay,
+}: {
+  uri: string;
+  poster?: string;
+  height: number;
+  shouldPlay: boolean;
+}) {
+  if (shouldPlay) {
+    return (
+      <Video
+        source={{ uri }}
+        style={{ width: '100%', height }}
+        resizeMode={ResizeMode.COVER}
+        shouldPlay={shouldPlay}
+        isLooping
+        isMuted
+        useNativeControls={false}
+      />
+    );
+  }
 
-  useEffect(() => {
-    let mounted = true;
-
-    const start = async () => {
-      try {
-        setIsPreviewPlaying(true);
-        await videoRef.current?.playAsync();
-        timeoutRef.current = (setTimeout(async () => {
-          if (!mounted) return;
-          await videoRef.current?.pauseAsync();
-          setIsPreviewPlaying(false);
-        }, 3000) as unknown) as number;
-      } catch (e) {
-        setIsPreviewPlaying(false);
-      }
-    };
-
-    start();
-
-    return () => {
-      mounted = false;
-      if (timeoutRef.current) clearTimeout(timeoutRef.current as any);
-      try {
-        videoRef.current?.stopAsync?.();
-      } catch (_) {}
-    };
-  }, [uri]);
-
-  return isPreviewPlaying ? (
-    <Video
-      ref={videoRef}
-      source={{ uri }}
-      style={styles.thumbnail}
-      resizeMode={ResizeMode.COVER}
-      shouldPlay
-      isMuted
-      useNativeControls={false}
-    />
-  ) : (
-    <Image source={{ uri: poster }} style={styles.thumbnail} />
-  );
-}
-
-function SearchIcon() {
-  return <Search size={18} color="#495057" />;
+  return <Image source={{ uri: poster }} style={{ width: '100%', height }} />;
 }
 
 export default function ExploreScreen({ navigation }: ExploreScreenProps) {
+  const { width } = useWindowDimensions();
+  const contentWidth = getContentWidth(width);
+  const gridColumns = getExploreColumns(width);
+  const cardGap = spacing.md;
+  const cardWidth =
+    (contentWidth - cardGap * (gridColumns - 1)) / gridColumns;
+  const mediaHeight = Math.min(Math.max(cardWidth * 1.24, 220), 340);
+  const headerPaddingTop = TOP_INSET + spacing.md;
+
   const [contents, setContents] = useState<ContentWithCreator[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -98,9 +90,39 @@ export default function ExploreScreen({ navigation }: ExploreScreenProps) {
   const [hasMore, setHasMore] = useState(true);
   const [page, setPage] = useState(0);
   const [likedContents, setLikedContents] = useState<Set<string>>(new Set());
-  const { user } = useAuth();
+  const [visibleContentIds, setVisibleContentIds] = useState<Set<string>>(new Set());
+  const { user, signOut } = useAuth();
+  const visibleContentIdsRef = useRef<Set<string>>(new Set());
+  const viewabilityConfig = useRef({
+    itemVisiblePercentThreshold: 65,
+    minimumViewTime: 160,
+  });
 
-  const PAGE_SIZE = 10;
+  const onViewableItemsChanged = useRef(
+    ({
+      viewableItems,
+    }: {
+      viewableItems: Array<{ item?: ContentWithCreator | null }>;
+    }) => {
+      const nextVisibleIds = new Set(
+        viewableItems
+          .map((viewableItem) => viewableItem.item?.id)
+          .filter((id): id is string => Boolean(id)),
+      );
+
+      const previousVisibleIds = visibleContentIdsRef.current;
+      const hasChanged =
+        nextVisibleIds.size !== previousVisibleIds.size ||
+        Array.from(nextVisibleIds).some((id) => !previousVisibleIds.has(id));
+
+      if (!hasChanged) {
+        return;
+      }
+
+      visibleContentIdsRef.current = nextVisibleIds;
+      setVisibleContentIds(nextVisibleIds);
+    },
+  );
 
   useEffect(() => {
     fetchContents(true);
@@ -110,7 +132,9 @@ export default function ExploreScreen({ navigation }: ExploreScreenProps) {
   }, [user]);
 
   const fetchUserLikes = async () => {
-    if (!user) return;
+    if (!user) {
+      return;
+    }
 
     try {
       const { data, error } = await supabase
@@ -126,8 +150,10 @@ export default function ExploreScreen({ navigation }: ExploreScreenProps) {
     }
   };
 
-  const fetchContents = async (reset: boolean = false) => {
-    if (loadingMore || (!reset && !hasMore)) return;
+  const fetchContents = async (reset = false) => {
+    if (loadingMore || (!reset && !hasMore)) {
+      return;
+    }
 
     try {
       if (reset) {
@@ -141,7 +167,6 @@ export default function ExploreScreen({ navigation }: ExploreScreenProps) {
       const from = currentPage * PAGE_SIZE;
       const to = from + PAGE_SIZE - 1;
 
-      // Fetch content without profiles join
       const { data: contentData, error: contentError } = await supabase
         .from('creator_content')
         .select(`
@@ -162,45 +187,55 @@ export default function ExploreScreen({ navigation }: ExploreScreenProps) {
         .order('created_at', { ascending: false })
         .range(from, to);
 
-      if (contentError) throw contentError;
+      if (contentError) {
+        throw contentError;
+      }
 
-      // Fetch creator profiles separately
-      const creatorIds = Array.from(new Set((contentData || []).map(c => c.creator_user_id)));
+      const creatorIds = Array.from(
+        new Set((contentData || []).map((item) => item.creator_user_id)),
+      );
       let profilesById = new Map<string, any>();
-      
+
       if (creatorIds.length > 0) {
         const { data: profileData, error: profileError } = await supabase
           .from('profiles')
           .select('user_id, display_name, username, profile_image_url')
           .in('user_id', creatorIds);
 
-        if (profileError) throw profileError;
-        profilesById = new Map((profileData || []).map((p: any) => [p.user_id, p]));
+        if (profileError) {
+          throw profileError;
+        }
+
+        profilesById = new Map(
+          (profileData || []).map((profile: any) => [profile.user_id, profile]),
+        );
       }
 
-      const formattedContents: ContentWithCreator[] = (contentData || []).map((item: any) => {
-        const profile = profilesById.get(item.creator_user_id);
-        
-        return {
-          id: item.id,
-          title: item.title,
-          description: item.description,
-          video_url: item.video_url,
-          creator_user_id: item.creator_user_id,
-          creator_name: profile?.display_name || 'Unknown',
-          creator_username: profile?.username,
-          creator_avatar: profile?.profile_image_url,
-          like_count: item.like_count || 0,
-          view_count: item.view_count || 0,
-          created_at: item.created_at,
-          content_images: item.content_images || [],
-        };
-      });
+      const formattedContents: ContentWithCreator[] = (contentData || []).map(
+        (item: any) => {
+          const profile = profilesById.get(item.creator_user_id);
+
+          return {
+            id: item.id,
+            title: item.title,
+            description: item.description,
+            video_url: item.video_url,
+            creator_user_id: item.creator_user_id,
+            creator_name: profile?.display_name || 'Unknown',
+            creator_username: profile?.username,
+            creator_avatar: profile?.profile_image_url,
+            like_count: item.like_count || 0,
+            view_count: item.view_count || 0,
+            created_at: item.created_at,
+            content_images: item.content_images || [],
+          };
+        },
+      );
 
       if (reset) {
         setContents(formattedContents);
       } else {
-        setContents((prev) => [...prev, ...formattedContents]);
+        setContents((previous) => [...previous, ...formattedContents]);
       }
 
       setHasMore(formattedContents.length === PAGE_SIZE);
@@ -216,7 +251,6 @@ export default function ExploreScreen({ navigation }: ExploreScreenProps) {
 
   const handleLike = async (contentId: string) => {
     if (!user) {
-      // Navigate to login if not authenticated
       navigation.navigate('Login');
       return;
     }
@@ -225,41 +259,39 @@ export default function ExploreScreen({ navigation }: ExploreScreenProps) {
 
     try {
       if (isLiked) {
-        // Unlike
         await supabase
           .from('content_likes')
           .delete()
           .eq('content_id', contentId)
           .eq('user_id', user.id);
 
-        setLikedContents((prev) => {
-          const newSet = new Set(prev);
-          newSet.delete(contentId);
-          return newSet;
+        setLikedContents((previous) => {
+          const next = new Set(previous);
+          next.delete(contentId);
+          return next;
         });
 
-        setContents((prev) =>
-          prev.map((content) =>
+        setContents((previous) =>
+          previous.map((content) =>
             content.id === contentId
               ? { ...content, like_count: Math.max(0, content.like_count - 1) }
-              : content
-          )
+              : content,
+          ),
         );
       } else {
-        // Like
         await supabase.from('content_likes').insert({
           content_id: contentId,
           user_id: user.id,
         });
 
-        setLikedContents((prev) => new Set([...prev, contentId]));
+        setLikedContents((previous) => new Set([...previous, contentId]));
 
-        setContents((prev) =>
-          prev.map((content) =>
+        setContents((previous) =>
+          previous.map((content) =>
             content.id === contentId
               ? { ...content, like_count: content.like_count + 1 }
-              : content
-          )
+              : content,
+          ),
         );
       }
     } catch (error) {
@@ -272,74 +304,125 @@ export default function ExploreScreen({ navigation }: ExploreScreenProps) {
     fetchContents(true);
   }, []);
 
-  const renderContentItem = ({ item, index }: { item: ContentWithCreator; index: number }) => {
-    return (
-      <ContentCard
-        content={item}
-        index={index}
-        isLiked={likedContents.has(item.id)}
-        onLike={handleLike}
-        onPress={() => navigation.navigate('ContentDetail', { contentId: item.id })}
-        onProfilePress={() =>
-          navigation.navigate('CreatorProfile', { userId: item.creator_user_id })
-        }
-      />
-    );
-  }
+  const displayName =
+    (user?.user_metadata?.display_name as string | undefined) ||
+    user?.email?.split('@')[0] ||
+    'Visitor';
 
-  // PreviewVideo is now defined above and can be used here and in ContentCard.
+  const totalViews = contents.reduce((sum, item) => sum + item.view_count, 0);
 
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#667eea" />
+        <ActivityIndicator size="large" color={palette.accent} />
       </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}> 
-      <StatusBar barStyle="dark-content" backgroundColor="#fff" />
-      {/* Top Navigation Bar */}
-      <View style={[styles.topNav, { paddingTop: TOP_INSET, paddingBottom: 12 }]}> 
-        <View style={styles.navLeft}>
-          <Text style={styles.navTitle}>Flairin</Text>
-        </View>
-        <View style={styles.navRight}>
-          <TouchableOpacity style={styles.exploreButton} onPress={() => { /* no-op: already on explore */ }}>
-            <SearchIcon />
-            <Text style={styles.exploreText}>Explore</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.logoutButton}
-            onPress={async () => {
-              await supabase.auth.signOut();
-            }}
-          >
-            <LogOut size={20} color="#495057" />
-          </TouchableOpacity>
-        </View>
-      </View>
-
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" backgroundColor={palette.canvas} />
       <FlatList
+        key={gridColumns}
         data={contents}
-        renderItem={renderContentItem}
+        renderItem={({ item, index }) => (
+          <ContentCard
+            content={item}
+            index={index}
+            isLiked={likedContents.has(item.id)}
+            onLike={handleLike}
+            onPress={() =>
+              navigation.navigate('ContentDetail', { contentId: item.id })
+            }
+            onProfilePress={() =>
+              navigation.navigate('CreatorProfile', { userId: item.creator_user_id })
+            }
+            cardWidth={cardWidth}
+            mediaHeight={mediaHeight}
+            isVideoActive={visibleContentIds.has(item.id)}
+          />
+        )}
         keyExtractor={(item) => item.id}
-        numColumns={2}
-        contentContainerStyle={[styles.listContent, { paddingBottom: 16 }]}
-        columnWrapperStyle={styles.row}
+        numColumns={gridColumns}
+        ListHeaderComponent={
+          <View style={[styles.headerShell, { paddingTop: headerPaddingTop }]}>
+            <View style={styles.heroCard}>
+              <View style={styles.heroTopRow}>
+                <View style={styles.heroCopy}>
+                  <Text style={styles.heroTitle}>Bonjour, {displayName}</Text>
+                  <Text style={styles.heroSubtitle}>
+                    Discover the latest creator posts in a cleaner, focused feed.
+                  </Text>
+                </View>
+                <TouchableOpacity style={styles.logoutButton} onPress={signOut}>
+                  <Text style={styles.logoutButtonText}>Logout</Text>
+                  <LogOut size={18} color={palette.white} />
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.heroStatsRow}>
+                <View style={styles.heroStatCard}>
+                  <Text style={styles.heroStatValue}>{contents.length}</Text>
+                  <Text style={styles.heroStatLabel}>Live cards</Text>
+                </View>
+                <View style={styles.heroStatCard}>
+                  <Text style={styles.heroStatValue}>{formatMetric(totalViews)}</Text>
+                  <Text style={styles.heroStatLabel}>Views tracked</Text>
+                </View>
+                <View style={styles.heroStatCard}>
+                  <Text style={styles.heroStatValue}>{formatMetric(likedContents.size)}</Text>
+                  <Text style={styles.heroStatLabel}>Saved by you</Text>
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.sectionHeading}>
+              <View>
+                <Text style={styles.sectionEyebrow}>Discover</Text>
+                <Text style={styles.sectionTitle}>Latest creator picks</Text>
+              </View>
+              <View style={styles.sectionBadge}>
+                <Text style={styles.sectionBadgeText}>{gridColumns} column</Text>
+              </View>
+            </View>
+          </View>
+        }
+        ListEmptyComponent={
+          <EmptyState
+            icon={<Search size={36} color={palette.accent} />}
+            title="No live content yet"
+            description="Pull to refresh once creators publish their next set of posts."
+          />
+        }
+        contentContainerStyle={[
+          styles.listContent,
+          {
+            width: contentWidth,
+            paddingBottom: spacing.xxxl,
+          },
+        ]}
+        columnWrapperStyle={gridColumns > 1 ? styles.row : undefined}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#667eea']} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[palette.accent]}
+            tintColor={palette.accent}
+          />
         }
         onEndReached={() => fetchContents(false)}
-        onEndReachedThreshold={0.5}
+        onEndReachedThreshold={0.45}
         ListFooterComponent={
           loadingMore ? (
             <View style={styles.footerLoader}>
-              <ActivityIndicator size="small" color="#667eea" />
+              <ActivityIndicator size="small" color={palette.accent} />
             </View>
           ) : null
         }
+        showsVerticalScrollIndicator={false}
+        style={styles.list}
+        onViewableItemsChanged={onViewableItemsChanged.current}
+        viewabilityConfig={viewabilityConfig.current}
       />
     </SafeAreaView>
   );
@@ -352,6 +435,9 @@ interface ContentCardProps {
   onLike: (id: string) => void;
   onPress: () => void;
   onProfilePress: () => void;
+  cardWidth: number;
+  mediaHeight: number;
+  isVideoActive: boolean;
 }
 
 function ContentCard({
@@ -361,103 +447,117 @@ function ContentCard({
   onLike,
   onPress,
   onProfilePress,
+  cardWidth,
+  mediaHeight,
+  isVideoActive,
 }: ContentCardProps) {
   const scale = useSharedValue(1);
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ scale: scale.value }],
-    };
-  });
-
-  const handlePressIn = () => {
-    scale.value = withSpring(0.95);
-  };
-
-  const handlePressOut = () => {
-    scale.value = withSpring(1);
-  };
+  const poster =
+    (content.content_images && content.content_images.length > 0
+      ? content.content_images.find((image) => image.display_order === 0)?.image_url ||
+        content.content_images[0]?.image_url
+      : null) || 'https://via.placeholder.com/300x400?text=No+Image';
 
   return (
     <Animated.View
-      entering={FadeInDown.delay(index * 100)
-        .duration(500)
-        .springify()}
-      style={[styles.cardContainer, animatedStyle]}
+      entering={FadeInDown.delay(Math.min(index, 6) * 65).duration(450)}
+      style={[styles.cardShell, { width: cardWidth }]}
     >
       <TouchableOpacity
-        activeOpacity={0.9}
+        activeOpacity={0.92}
         onPress={onPress}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
+        onPressIn={() => {
+          scale.value = withSpring(0.97, { damping: 14, stiffness: 180 });
+        }}
+        onPressOut={() => {
+          scale.value = withSpring(1, { damping: 14, stiffness: 180 });
+        }}
       >
-        <View style={styles.card}>
-          {content.video_url ? (
-            <PreviewVideo
-              uri={content.video_url}
-              poster={
-                (content.content_images && content.content_images.length > 0
-                  ? content.content_images.find(img => img.display_order === 0)?.image_url || content.content_images[0]?.image_url
-                  : null) || 'https://via.placeholder.com/300x400?text=No+Image'
-              }
-            />
-          ) : (
-            <Image
-              source={{
-                uri:
-                  (content.content_images && content.content_images.length > 0
-                    ? content.content_images.find(img => img.display_order === 0)?.image_url || content.content_images[0]?.image_url
-                    : null) || 'https://via.placeholder.com/300x400?text=No+Image',
-              }}
-              style={styles.thumbnail}
-            />
-          )}
-
-          {content.video_url && (
-            <View style={styles.playIcon} pointerEvents="none">
-              <Play size={24} color="#fff" fill="#fff" />
-            </View>
-          )}
-
-          <View style={styles.cardContent}>
-            <TouchableOpacity onPress={onProfilePress} style={styles.creatorInfo}>
-              <Image
-                source={{
-                  uri:
-                    content.creator_avatar ||
-                    'https://via.placeholder.com/40?text=User',
-                }}
-                style={styles.avatar}
+        <Animated.View style={[styles.card, animatedStyle]}>
+          <View style={styles.mediaWrap}>
+            {content.video_url ? (
+              <PreviewVideo
+                uri={content.video_url}
+                poster={poster}
+                height={mediaHeight}
+                shouldPlay={isVideoActive}
               />
-              <Text style={styles.creatorName} numberOfLines={1}>
-                {content.creator_name}
-              </Text>
-            </TouchableOpacity>
+            ) : (
+              <Image source={{ uri: poster }} style={{ width: '100%', height: mediaHeight }} />
+            )}
 
-            <Text style={styles.title} numberOfLines={2}>
-              {content.title}
-            </Text>
+            <LinearGradient
+              colors={gradients.overlay}
+              style={styles.mediaOverlay}
+            />
 
-            <View style={styles.stats}>
-              <TouchableOpacity
-                style={styles.statItem}
-                onPress={() => onLike(content.id)}
-              >
-                <Heart
-                  size={16}
-                  color={isLiked ? '#ff4757' : '#999'}
-                  fill={isLiked ? '#ff4757' : 'transparent'}
-                />
-                <Text style={styles.statText}>{content.like_count}</Text>
-              </TouchableOpacity>
-
-              <View style={styles.statItem}>
-                <Eye size={16} color="#999" />
-                <Text style={styles.statText}>{content.view_count}</Text>
+            <View style={styles.mediaTopRow}>
+              <View style={styles.tagPill}>
+                <Text style={styles.tagText} numberOfLines={1}>
+                  {content.video_url ? 'Video' : 'Photo story'}
+                </Text>
+              </View>
+              <View style={styles.viewsPill}>
+                <Eye size={13} color={palette.white} />
+                <Text style={styles.viewsText} numberOfLines={1}>
+                  {formatMetric(content.view_count)}
+                </Text>
               </View>
             </View>
           </View>
-        </View>
+
+          <View style={styles.cardContent}>
+            <TouchableOpacity onPress={onProfilePress} style={styles.creatorRow}>
+              <Image
+                source={{
+                  uri: content.creator_avatar || 'https://via.placeholder.com/40?text=User',
+                }}
+                style={styles.avatar}
+              />
+              <View style={styles.creatorCopy}>
+                <Text style={styles.creatorName} numberOfLines={1}>
+                  {content.creator_name}
+                </Text>
+                <Text style={styles.creatorMeta} numberOfLines={1}>
+                  {content.creator_username
+                    ? `@${content.creator_username}`
+                    : 'Creator spotlight'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <Text style={styles.cardTitle} numberOfLines={2}>
+              {content.title}
+            </Text>
+
+            {content.description ? (
+              <Text style={styles.cardDescription} numberOfLines={2}>
+                {content.description}
+              </Text>
+            ) : null}
+
+            <View style={styles.cardFooter}>
+              <TouchableOpacity
+                style={[
+                  styles.likeButton,
+                  isLiked && styles.likeButtonActive,
+                ]}
+                onPress={() => onLike(content.id)}
+              >
+                <Heart
+                  size={15}
+                  color={isLiked ? palette.danger : palette.ink}
+                  fill={isLiked ? palette.danger : 'transparent'}
+                />
+                <Text style={styles.likeText}>{formatMetric(content.like_count)}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Animated.View>
       </TouchableOpacity>
     </Animated.View>
   );
@@ -466,155 +566,280 @@ function ContentCard({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f8f9fa',
+    backgroundColor: palette.canvas,
   },
-  topNav: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e0e0e0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  navRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  exploreButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginRight: 12,
-    backgroundColor: 'transparent',
-  },
-  exploreText: {
-    marginLeft: 6,
-    fontSize: 14,
-    color: '#333',
-    fontWeight: '600',
-  },
-  navLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  navTitle: {
-    fontSize: Math.min(24, width * 0.06),
-    fontWeight: 'bold',
-    color: '#2c3e50',
-  },
-  logoutButton: {
-    paddingHorizontal: Math.max(12, width * 0.03),
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: '#f8f9fa',
-    borderWidth: 1,
-    borderColor: '#dee2e6',
-  },
-  logoutText: {
-    fontSize: Math.min(14, width * 0.035),
-    fontWeight: '600',
-    color: '#495057',
-  },
-  header: {
-    padding: 16,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e0e0e0',
-  },
-  headerTitle: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#333',
+  list: {
+    flex: 1,
   },
   loadingContainer: {
     flex: 1,
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.canvas,
   },
   listContent: {
-    padding: 16,
+    alignSelf: 'center',
+  },
+  headerShell: {
+    paddingBottom: spacing.xl,
+  },
+  heroCard: {
+    borderRadius: radii.xl,
+    backgroundColor: palette.surfaceStrong,
+    borderWidth: 1,
+    borderColor: palette.line,
+    padding: spacing.xl,
+    ...shadows.card,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.lg,
+    gap: spacing.md,
+  },
+  heroCopy: {
+    flex: 1,
+  },
+  heroTitle: {
+    fontSize: 28,
+    lineHeight: 32,
+    fontWeight: '800',
+    color: palette.ink,
+  },
+  heroSubtitle: {
+    color: palette.inkMuted,
+    fontSize: 14,
+    lineHeight: 21,
+    maxWidth: 520,
+    marginTop: spacing.xs,
+  },
+  heroStatsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  heroStatCard: {
+    minWidth: 108,
+    backgroundColor: palette.surface,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderWidth: 1,
+    borderColor: palette.line,
+  },
+  heroStatValue: {
+    color: palette.ink,
+    fontSize: 20,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  heroStatLabel: {
+    color: palette.inkSoft,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  logoutButton: {
+    borderRadius: radii.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.ink,
+    borderWidth: 1,
+    borderColor: palette.ink,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  logoutButtonText: {
+    marginRight: spacing.xs,
+    color: palette.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  sectionHeading: {
+    marginTop: spacing.xl,
+    marginBottom: spacing.lg,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+  },
+  sectionEyebrow: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    color: palette.inkSoft,
+    marginBottom: spacing.xs,
+  },
+  sectionTitle: {
+    fontSize: 28,
+    lineHeight: 32,
+    fontWeight: '800',
+    color: palette.ink,
+  },
+  sectionBadge: {
+    borderRadius: radii.pill,
+    backgroundColor: palette.surface,
+    borderWidth: 1,
+    borderColor: palette.line,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  sectionBadgeText: {
+    color: palette.inkMuted,
+    fontSize: 12,
+    fontWeight: '700',
   },
   row: {
     justifyContent: 'space-between',
   },
-  cardContainer: {
-    width: ITEM_WIDTH,
-    marginBottom: 16,
+  cardShell: {
+    marginBottom: spacing.lg,
   },
   card: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
+    backgroundColor: palette.surfaceStrong,
+    borderRadius: radii.lg,
     overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3,
+    borderWidth: 1,
+    borderColor: palette.line,
+    ...shadows.soft,
   },
-  thumbnail: {
-    width: '100%',
-    height: 200,
-    backgroundColor: '#e0e0e0',
+  mediaWrap: {
+    position: 'relative',
+    backgroundColor: palette.canvasMuted,
+  },
+  mediaOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 120,
+  },
+  mediaTopRow: {
+    position: 'absolute',
+    top: spacing.md,
+    left: spacing.md,
+    right: spacing.md,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  tagPill: {
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 5,
+    maxWidth: '42%',
+    flexShrink: 1,
+  },
+  tagText: {
+    color: palette.white,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+  },
+  viewsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(18, 32, 51, 0.42)',
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 5,
+    maxWidth: '42%',
+    minWidth: 62,
+    marginRight: spacing.xs,
+  },
+  viewsText: {
+    marginLeft: 4,
+    color: palette.white,
+    fontSize: 10,
+    fontWeight: '700',
+    flexShrink: 1,
   },
   playIcon: {
     position: 'absolute',
-    top: 80,
-    left: ITEM_WIDTH / 2 - 20,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    bottom: spacing.md,
+    right: spacing.md,
+    width: 44,
+    height: 44,
+    borderRadius: radii.pill,
+    backgroundColor: palette.accent,
     justifyContent: 'center',
     alignItems: 'center',
+    ...shadows.soft,
   },
   cardContent: {
-    padding: 12,
+    padding: spacing.md,
   },
-  creatorInfo: {
+  creatorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: spacing.md,
   },
   avatar: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    marginRight: 8,
+    width: 34,
+    height: 34,
+    borderRadius: radii.pill,
+    marginRight: spacing.sm,
+    backgroundColor: palette.canvasMuted,
   },
-  creatorName: {
-    fontSize: 12,
-    color: '#666',
-    fontWeight: '600',
+  creatorCopy: {
     flex: 1,
   },
-  title: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 8,
+  creatorName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: palette.ink,
   },
-  stats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  statItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginRight: 16,
-  },
-  statText: {
+  creatorMeta: {
+    marginTop: 2,
     fontSize: 12,
-    color: '#999',
-    marginLeft: 4,
+    color: palette.inkSoft,
+  },
+  cardTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '800',
+    color: palette.ink,
+    marginBottom: spacing.xs,
+  },
+  cardDescription: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: palette.inkMuted,
+    marginBottom: spacing.md,
+  },
+  cardFooter: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+    alignItems: 'center',
+  },
+  likeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: radii.pill,
+    backgroundColor: palette.surfaceTint,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: palette.line,
+  },
+  likeButtonActive: {
+    backgroundColor: '#ffe1e8',
+    borderColor: '#ffc8d4',
+  },
+  likeText: {
+    marginLeft: spacing.xs,
+    fontSize: 13,
+    fontWeight: '700',
+    color: palette.ink,
   },
   footerLoader: {
-    paddingVertical: 20,
+    paddingVertical: spacing.lg,
     alignItems: 'center',
   },
 });
