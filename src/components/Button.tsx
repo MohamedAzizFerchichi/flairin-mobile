@@ -7,6 +7,7 @@ import {
   ViewStyle,
   TextStyle,
 } from 'react-native';
+import { palette, radii, shadows, spacing } from '../theme';
 
 interface ButtonProps {
   title: string;
@@ -60,7 +61,9 @@ export default function Button({
       activeOpacity={0.8}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'outline' ? '#667eea' : '#fff'} />
+        <ActivityIndicator
+          color={variant === 'outline' ? palette.accent : palette.white}
+        />
       ) : (
         <Text style={[getTextStyle(), textStyle]}>{title}</Text>
       )}
@@ -70,34 +73,40 @@ export default function Button({
 
 const styles = StyleSheet.create({
   button: {
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    borderRadius: 12,
+    minHeight: 56,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xl,
+    borderRadius: radii.md,
     alignItems: 'center',
     justifyContent: 'center',
+    ...shadows.soft,
   },
   primaryButton: {
-    backgroundColor: '#667eea',
+    backgroundColor: palette.ink,
   },
   secondaryButton: {
-    backgroundColor: '#764ba2',
+    backgroundColor: palette.accent,
   },
   outlineButton: {
-    backgroundColor: 'transparent',
+    backgroundColor: palette.surface,
     borderWidth: 1,
-    borderColor: '#667eea',
+    borderColor: palette.lineStrong,
+    shadowOpacity: 0,
+    elevation: 0,
   },
   disabledButton: {
-    opacity: 0.5,
+    opacity: 0.52,
   },
   buttonText: {
-    color: '#fff',
+    color: palette.white,
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
   outlineText: {
-    color: '#667eea',
+    color: palette.ink,
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
 });

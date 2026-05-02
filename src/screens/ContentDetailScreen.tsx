@@ -1,63 +1,72 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  ScrollView,
-  StyleSheet,
-  Image,
-  TouchableOpacity,
   ActivityIndicator,
-  Dimensions,
+  Image,
   Linking,
-  TouchableWithoutFeedback,
+  Platform,
+  ScrollView,
+  Share,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
 } from 'react-native';
-import { Platform, StatusBar } from 'react-native';
 import Animated, {
   FadeIn,
   FadeInDown,
-  SlideInRight,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withSequence,
+  withSpring,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Video, ResizeMode } from 'expo-av';
 import {
   ArrowLeft,
-  Heart,
-  Eye,
-  Share2,
   ExternalLink,
+  Eye,
+  Heart,
   Play,
+  Share2,
 } from 'lucide-react-native';
-import { supabase } from '../lib/supabase';
+import { NavigationProp } from '@react-navigation/native';
 import { useAuth } from '../contexts/AuthContext';
-import { ContentWithCreator, ContentImage } from '../types';
-import { NavigationProp, RouteProp } from '@react-navigation/native';
+import { supabase } from '../lib/supabase';
+import {
+  formatMetric,
+  getContentWidth,
+  gradients,
+  palette,
+  radii,
+  shadows,
+  spacing,
+} from '../theme';
+import { ContentImage, ContentWithCreator } from '../types';
 
-  const { width } = Dimensions.get('window');
-  const TOP_INSET = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 44;
-
-interface ContentDetailScreenProps {
-  navigation: NavigationProp<any>;
-  route: RouteProp<{ params: { contentId: string } }, 'params'>;
-}
+const TOP_INSET = Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0;
 
 export default function ContentDetailScreen({
   navigation,
   route,
-}: ContentDetailScreenProps) {
+}: {
+  navigation: NavigationProp<any>;
+  route: any;
+}) {
+  const { width } = useWindowDimensions();
+  const contentWidth = getContentWidth(width, 860);
+  const heroHeight = Math.min(Math.max(contentWidth * 0.72, 300), 500);
+
   const { contentId } = route.params;
   const { user } = useAuth();
   const [content, setContent] = useState<ContentWithCreator | null>(null);
   const [loading, setLoading] = useState(true);
   const [isLiked, setIsLiked] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
-  const [isVideoPlaying, setIsVideoPlaying] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isVideoReady, setIsVideoReady] = useState(false);
   const videoRef = useRef<Video>(null);
-  const scrollY = useSharedValue(0);
 
   useEffect(() => {
     fetchContent();
@@ -71,9 +80,13 @@ export default function ContentDetailScreen({
     }
   }, [user, content]);
 
+  useEffect(() => {
+    setIsPlaying(Boolean(content?.video_url));
+    setIsVideoReady(false);
+  }, [content?.id, content?.video_url]);
+
   const fetchContent = async () => {
     try {
-      // Fetch content without profiles join
       const { data: contentData, error: contentError } = await supabase
         .from('creator_content')
         .select(`
@@ -97,18 +110,21 @@ export default function ContentDetailScreen({
         .eq('is_active', true)
         .single();
 
-      if (contentError) throw contentError;
+      if (contentError) {
+        throw contentError;
+      }
 
-      // Fetch creator profile separately
       const { data: profileData, error: profileError } = await supabase
         .from('profiles')
         .select('user_id, display_name, username, profile_image_url')
         .eq('user_id', contentData.creator_user_id)
         .single();
 
-      if (profileError) throw profileError;
+      if (profileError) {
+        throw profileError;
+      }
 
-      const formattedContent: ContentWithCreator = {
+      setContent({
         id: contentData.id,
         title: contentData.title,
         description: contentData.description,
@@ -121,9 +137,7 @@ export default function ContentDetailScreen({
         view_count: contentData.view_count || 0,
         created_at: contentData.created_at,
         content_images: contentData.content_images || [],
-      };
-
-      setContent(formattedContent);
+      });
     } catch (error) {
       console.error('Error fetching content:', error);
     } finally {
@@ -142,7 +156,9 @@ export default function ContentDetailScreen({
   };
 
   const checkLiked = async () => {
-    if (!user || !content) return;
+    if (!user || !content) {
+      return;
+    }
 
     try {
       const { data, error } = await supabase
@@ -161,7 +177,9 @@ export default function ContentDetailScreen({
   };
 
   const checkFollowing = async () => {
-    if (!user || !content) return;
+    if (!user || !content) {
+      return;
+    }
 
     try {
       const { data, error } = await supabase
@@ -194,8 +212,10 @@ export default function ContentDetailScreen({
           .eq('user_id', user.id);
 
         setIsLiked(false);
-        setContent((prev) =>
-          prev ? { ...prev, like_count: Math.max(0, prev.like_count - 1) } : null
+        setContent((previous) =>
+          previous
+            ? { ...previous, like_count: Math.max(0, previous.like_count - 1) }
+            : null,
         );
       } else {
         await supabase.from('content_likes').insert({
@@ -204,8 +224,8 @@ export default function ContentDetailScreen({
         });
 
         setIsLiked(true);
-        setContent((prev) =>
-          prev ? { ...prev, like_count: prev.like_count + 1 } : null
+        setContent((previous) =>
+          previous ? { ...previous, like_count: previous.like_count + 1 } : null,
         );
       }
     } catch (error) {
@@ -242,14 +262,51 @@ export default function ContentDetailScreen({
   };
 
   const openProductLink = (url: string | null | undefined) => {
-    if (!url) return;
+    if (!url) {
+      return;
+    }
+
     Linking.openURL(url);
+  };
+
+  const handleShare = async () => {
+    if (!content) {
+      return;
+    }
+
+    try {
+      await Share.share({
+        message: content.description
+          ? `${content.title}\n\n${content.description}`
+          : content.title,
+      });
+    } catch (error) {
+      console.error('Error sharing content:', error);
+    }
+  };
+
+  const toggleVideoPlayback = async () => {
+    if (!content?.video_url || !videoRef.current) {
+      return;
+    }
+
+    try {
+      if (isPlaying) {
+        await videoRef.current.pauseAsync();
+        setIsPlaying(false);
+      } else {
+        await videoRef.current.playAsync();
+        setIsPlaying(true);
+      }
+    } catch (error) {
+      console.error('Video toggle error', error);
+    }
   };
 
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#667eea" />
+        <ActivityIndicator size="large" color={palette.accent} />
       </View>
     );
   }
@@ -262,193 +319,160 @@ export default function ContentDetailScreen({
     );
   }
 
+  const heroImage =
+    content.content_images?.find((image) => image.display_order === 0)?.image_url ||
+    content.content_images?.[0]?.image_url ||
+    'https://via.placeholder.com/600x400?text=No+Image';
+
   return (
     <View style={styles.container}>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        {/* Header Image or Video */}
-        <Animated.View entering={FadeIn.duration(600)}>
-          {content.video_url && !isVideoPlaying ? (
-            // Show thumbnail with play button for videos
-            <TouchableOpacity
-              activeOpacity={0.9}
-              onPress={() => {
-                setIsVideoPlaying(true);
-                setIsPlaying(true);
-                videoRef.current?.playAsync();
-              }}
-            >
-              <Image
-                source={{
-                  uri:
-                    content.content_images?.find(img => img.display_order === 0)?.image_url ||
-                    content.content_images?.[0]?.image_url ||
-                    'https://via.placeholder.com/600x400?text=No+Image',
-                }}
-                style={styles.headerImage}
-              />
-              <View style={styles.playButtonOverlay}>
-                <View style={styles.playButton}>
-                  <Play size={40} color="#fff" fill="#fff" />
-                </View>
-              </View>
-              <LinearGradient
-                colors={['transparent', 'rgba(0,0,0,0.7)']}
-                style={styles.imageGradient}
-              />
-            </TouchableOpacity>
-          ) : content.video_url && isVideoPlaying ? (
-            // Show video player when playing (touch-only controls)
-            <TouchableWithoutFeedback
-              onPress={async () => {
-                try {
-                  if (isPlaying) {
-                    await videoRef.current?.pauseAsync();
-                    setIsPlaying(false);
-                  } else {
-                    await videoRef.current?.playAsync();
-                    setIsPlaying(true);
-                  }
-                } catch (e) {
-                  console.error('Video toggle error', e);
-                }
-              }}
-            >
-              <View>
-                <Video
-                  ref={videoRef}
-                  source={{ uri: content.video_url }}
-                  style={styles.headerImage}
-                  resizeMode={ResizeMode.CONTAIN}
-                  useNativeControls={false}
-                  shouldPlay={isPlaying}
-                  onPlaybackStatusUpdate={(status) => {
-                    if ('didJustFinish' in status && status.didJustFinish) {
-                      setIsPlaying(false);
-                      setIsVideoPlaying(false);
-                    }
-                  }}
-                />
-                {!isPlaying && (
-                  <View style={styles.playButtonOverlay} pointerEvents="none">
-                    <View style={styles.playButton}>
-                      <Play size={40} color="#fff" fill="#fff" />
-                    </View>
-                  </View>
-                )}
-              </View>
-            </TouchableWithoutFeedback>
-          ) : (
-            // Show image for non-video content
-            <>
-              <Image
-                source={{
-                  uri:
-                    content.content_images?.find(img => img.display_order === 0)?.image_url ||
-                    content.content_images?.[0]?.image_url ||
-                    'https://via.placeholder.com/600x400?text=No+Image',
-                }}
-                style={styles.headerImage}
-              />
-              <LinearGradient
-                colors={['transparent', 'rgba(0,0,0,0.7)']}
-                style={styles.imageGradient}
-              />
-            </>
-          )}
-        </Animated.View>
-
-        <TouchableOpacity
-          style={[styles.backButton, { top: TOP_INSET }]}
-          onPress={() => navigation.goBack()}
-        >
-          <ArrowLeft size={24} color="#fff" />
-        </TouchableOpacity>
-
-        {/* Content Info */}
-        <Animated.View entering={SlideInRight.duration(500)} style={styles.contentSection}>
-          {/* Creator Info */}
+      <StatusBar barStyle="dark-content" backgroundColor={palette.canvas} />
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.shell, { width: contentWidth, paddingTop: TOP_INSET + spacing.md }]}>
           <TouchableOpacity
-            style={styles.creatorSection}
-            onPress={() =>
-              navigation.navigate('CreatorProfile', { userId: content.creator_user_id })
-            }
+            style={styles.backButton}
+            onPress={() => navigation.goBack()}
           >
-            <Image
-              source={{
-                uri:
-                  content.creator_avatar ||
-                  'https://via.placeholder.com/50?text=User',
-              }}
-              style={styles.creatorAvatar}
-            />
-            <View style={styles.creatorInfo}>
-              <Text style={styles.creatorName}>{content.creator_name}</Text>
-              {content.creator_username && (
-                <Text style={styles.creatorUsername}>
-                  @{content.creator_username}
-                </Text>
-              )}
-            </View>
-            {user && user.id !== content.creator_user_id && (
-              <TouchableOpacity
-                style={[
-                  styles.followBtn,
-                  isFollowing && styles.followingBtn,
-                ]}
-                onPress={handleFollow}
-              >
-                <Text
-                  style={[
-                    styles.followBtnText,
-                    isFollowing && styles.followingBtnText,
-                  ]}
-                >
-                  {isFollowing ? 'Following' : 'Follow'}
-                </Text>
-              </TouchableOpacity>
-            )}
+            <ArrowLeft size={20} color={palette.ink} />
           </TouchableOpacity>
 
-          {/* Title */}
-          <Animated.Text
-            entering={FadeInDown.delay(200).duration(500)}
-            style={styles.title}
-          >
-            {content.title}
-          </Animated.Text>
+          <Animated.View entering={FadeIn.duration(500)} style={styles.heroShell}>
+            <View style={[styles.heroCard, { height: heroHeight }]}>
+              {content.video_url ? (
+                <TouchableOpacity
+                  activeOpacity={1}
+                  style={styles.heroTapZone}
+                  onPress={toggleVideoPlayback}
+                >
+                  <Video
+                    ref={videoRef}
+                    source={{ uri: content.video_url }}
+                    style={[styles.heroImage, { height: heroHeight }]}
+                    resizeMode={ResizeMode.CONTAIN}
+                    useNativeControls={false}
+                    shouldPlay={isPlaying}
+                    isLooping
+                    onLoadStart={() => setIsVideoReady(false)}
+                    onReadyForDisplay={() => setIsVideoReady(true)}
+                  />
+                  {!isVideoReady ? (
+                    <View style={styles.heroLoadingOverlay} pointerEvents="none">
+                      <ActivityIndicator size="large" color={palette.white} />
+                    </View>
+                  ) : null}
+                  {!isPlaying ? (
+                    <View style={styles.heroPlayOverlay} pointerEvents="none">
+                      <View style={styles.heroPlayButton}>
+                        <Play size={30} color={palette.white} fill={palette.white} />
+                      </View>
+                    </View>
+                  ) : null}
+                </TouchableOpacity>
+              ) : (
+                <Image source={{ uri: heroImage }} style={[styles.heroImage, { height: heroHeight }]} />
+              )}
 
-          {/* Description */}
-          {content.description && (
-            <Animated.Text
-              entering={FadeInDown.delay(300).duration(500)}
-              style={styles.description}
-            >
-              {content.description}
-            </Animated.Text>
-          )}
+              <LinearGradient colors={gradients.overlay} style={styles.heroGradient} />
 
-          {/* Actions */}
-          <Animated.View
-            entering={FadeInDown.delay(400).duration(500)}
-            style={styles.actionsContainer}
-          >
-            <LikeButton isLiked={isLiked} onPress={handleLike} count={content.like_count} />
-            
-            <View style={styles.actionItem}>
-              <Eye size={20} color="#666" />
-              <Text style={styles.actionText}>{content.view_count}</Text>
+              <View style={styles.heroTopRow}>
+                <View style={styles.heroTag}>
+                  <Text style={styles.heroTagText}>
+                    {content.video_url ? 'Video spotlight' : 'Photo story'}
+                  </Text>
+                </View>
+                <View style={styles.heroMetricsPill}>
+                  <Eye size={14} color={palette.white} />
+                  <Text style={styles.heroMetricsText}>
+                    {formatMetric(content.view_count)} views
+                  </Text>
+                </View>
+              </View>
             </View>
-
-            <TouchableOpacity style={styles.actionItem}>
-              <Share2 size={20} color="#666" />
-            </TouchableOpacity>
           </Animated.View>
 
-          {/* Product Images */}
-          {content.content_images && content.content_images.length > 0 && (
-            <Animated.View entering={FadeInDown.delay(500).duration(500)}>
-              <Text style={styles.sectionTitle}>Products</Text>
+          <Animated.View entering={FadeInDown.duration(450)} style={styles.infoCard}>
+            <View style={styles.creatorRow}>
+              <TouchableOpacity
+                style={styles.creatorProfileTap}
+                onPress={() =>
+                  navigation.navigate('CreatorProfile', {
+                    userId: content.creator_user_id,
+                  })
+                }
+              >
+                <Image
+                  source={{
+                    uri:
+                      content.creator_avatar ||
+                      'https://via.placeholder.com/80?text=User',
+                  }}
+                  style={styles.creatorAvatar}
+                />
+                <View style={styles.creatorMeta}>
+                  <Text style={styles.creatorName}>{content.creator_name}</Text>
+                  <Text style={styles.creatorUsername}>
+                    {content.creator_username
+                      ? `@${content.creator_username}`
+                      : 'Creator profile'}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              {user && user.id !== content.creator_user_id ? (
+                <TouchableOpacity
+                  style={[
+                    styles.followButton,
+                    isFollowing && styles.followingButton,
+                  ]}
+                  onPress={handleFollow}
+                >
+                  <Text
+                    style={[
+                      styles.followButtonText,
+                      isFollowing && styles.followingButtonText,
+                    ]}
+                  >
+                    {isFollowing ? 'Following' : 'Follow'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            <Text style={styles.title}>{content.title}</Text>
+
+            {content.description ? (
+              <Text style={styles.description}>{content.description}</Text>
+            ) : null}
+
+            <View style={styles.metricsRow}>
+              <LikeButton
+                isLiked={isLiked}
+                onPress={handleLike}
+                count={content.like_count}
+              />
+              <View style={styles.metricChip}>
+                <Eye size={16} color={palette.inkMuted} />
+                <Text style={styles.metricText}>
+                  {formatMetric(content.view_count)}
+                </Text>
+              </View>
+              <TouchableOpacity style={styles.metricChip} onPress={handleShare}>
+                <Share2 size={16} color={palette.inkMuted} />
+                <Text style={styles.metricText}>Share</Text>
+              </TouchableOpacity>
+            </View>
+          </Animated.View>
+
+          {content.content_images && content.content_images.length > 0 ? (
+            <Animated.View entering={FadeInDown.delay(120).duration(450)} style={styles.sectionCard}>
+              <Text style={styles.sectionEyebrow}>Products</Text>
+              <Text style={styles.sectionTitle}>Shop the featured pieces</Text>
+
               {content.content_images
+                .slice()
                 .sort((a, b) => a.display_order - b.display_order)
                 .map((image, index) => (
                   <ProductCard
@@ -459,8 +483,8 @@ export default function ContentDetailScreen({
                   />
                 ))}
             </Animated.View>
-          )}
-        </Animated.View>
+          ) : null}
+        </View>
       </ScrollView>
     </View>
   );
@@ -474,31 +498,28 @@ interface LikeButtonProps {
 
 function LikeButton({ isLiked, onPress, count }: LikeButtonProps) {
   const scale = useSharedValue(1);
-
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ scale: scale.value }],
-    };
-  });
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
   const handlePress = () => {
-    scale.value = withSequence(
-      withSpring(1.2),
-      withSpring(1)
-    );
+    scale.value = withSequence(withSpring(1.12), withSpring(1));
     onPress();
   };
 
   return (
-    <TouchableOpacity style={styles.actionItem} onPress={handlePress}>
+    <TouchableOpacity
+      style={[styles.metricChip, isLiked && styles.metricChipActive]}
+      onPress={handlePress}
+    >
       <Animated.View style={animatedStyle}>
         <Heart
-          size={20}
-          color={isLiked ? '#ff4757' : '#666'}
-          fill={isLiked ? '#ff4757' : 'transparent'}
+          size={16}
+          color={isLiked ? palette.danger : palette.inkMuted}
+          fill={isLiked ? palette.danger : 'transparent'}
         />
       </Animated.View>
-      <Text style={styles.actionText}>{count}</Text>
+      <Text style={styles.metricText}>{formatMetric(count)}</Text>
     </TouchableOpacity>
   );
 }
@@ -511,22 +532,27 @@ interface ProductCardProps {
 
 function ProductCard({ image, index, onPress }: ProductCardProps) {
   return (
-    <Animated.View entering={FadeInDown.delay(600 + index * 100).duration(500)}>
-      <TouchableOpacity style={styles.productCard} onPress={onPress}>
-        <Image
-          source={{ uri: image.image_url }}
-          style={styles.productImage}
-        />
+    <Animated.View entering={FadeInDown.delay(180 + index * 80).duration(420)}>
+      <TouchableOpacity
+        style={styles.productCard}
+        onPress={onPress}
+        activeOpacity={0.92}
+      >
+        <Image source={{ uri: image.image_url }} style={styles.productImage} />
         <View style={styles.productInfo}>
           <Text style={styles.productTitle}>
-            {image.product_title || 'Product'}
+            {image.product_title || 'Featured product'}
           </Text>
-          {image.product_url && (
-            <View style={styles.productLinkContainer}>
-              <ExternalLink size={16} color="#667eea" />
-              <Text style={styles.productLinkText}>View Product</Text>
+          <Text style={styles.productBody}>
+            Product links stay attached to the story so users can move from
+            inspiration to purchase quickly.
+          </Text>
+          {image.product_url ? (
+            <View style={styles.productLinkRow}>
+              <ExternalLink size={15} color={palette.accentStrong} />
+              <Text style={styles.productLinkText}>Open product</Text>
             </View>
-          )}
+          ) : null}
         </View>
       </TouchableOpacity>
     </Animated.View>
@@ -536,180 +562,296 @@ function ProductCard({ image, index, onPress }: ProductCardProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: palette.canvas,
+  },
+  scrollContent: {
+    paddingBottom: spacing.xxxl,
+  },
+  shell: {
+    alignSelf: 'center',
   },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: palette.canvas,
   },
   errorContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: palette.canvas,
   },
   errorText: {
     fontSize: 16,
-    color: '#999',
+    color: palette.inkMuted,
   },
-  headerImage: {
-    width: width,
-    height: 400,
-    backgroundColor: '#e0e0e0',
+  backButton: {
+    alignSelf: 'flex-start',
+    marginBottom: spacing.md,
+    width: 44,
+    height: 44,
+    borderRadius: radii.pill,
+    backgroundColor: palette.surfaceStrong,
+    borderWidth: 1,
+    borderColor: palette.line,
+    justifyContent: 'center',
+    alignItems: 'center',
+    ...shadows.soft,
   },
-  playButtonOverlay: {
+  heroShell: {
+    marginBottom: spacing.lg,
+  },
+  heroCard: {
+    borderRadius: radii.xl,
+    overflow: 'hidden',
+    backgroundColor: palette.canvasMuted,
+    borderWidth: 1,
+    borderColor: palette.line,
+    ...shadows.card,
+  },
+  heroImage: {
+    width: '100%',
+    backgroundColor: palette.canvasMuted,
+  },
+  heroTapZone: {
+    flex: 1,
+  },
+  heroGradient: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 140,
+  },
+  heroTopRow: {
+    position: 'absolute',
+    top: spacing.lg,
+    left: spacing.lg,
+    right: spacing.lg,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  heroTag: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  heroTagText: {
+    color: palette.white,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  heroMetricsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(18, 32, 51, 0.44)',
+  },
+  heroMetricsText: {
+    marginLeft: spacing.xs,
+    color: palette.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  heroPlayOverlay: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.3)',
-  },
-  playButton: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: 'rgba(102, 126, 234, 0.9)',
     justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
+    backgroundColor: 'rgba(18, 32, 51, 0.26)',
   },
-  imageGradient: {
+  heroLoadingOverlay: {
     position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
     bottom: 0,
-    width: '100%',
-    height: 100,
-  },
-  backButton: {
-    position: 'absolute',
-    top: 40,
-    left: 16,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(18, 32, 51, 0.18)',
   },
-  contentSection: {
-    padding: 16,
+  heroPlayButton: {
+    width: 76,
+    height: 76,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.accent,
+    ...shadows.card,
   },
-  creatorSection: {
+  infoCard: {
+    backgroundColor: palette.surfaceStrong,
+    borderRadius: radii.xl,
+    padding: spacing.xl,
+    borderWidth: 1,
+    borderColor: palette.line,
+    marginBottom: spacing.lg,
+    ...shadows.soft,
+  },
+  creatorRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.lg,
+    gap: spacing.md,
+  },
+  creatorProfileTap: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 20,
   },
   creatorAvatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    marginRight: 12,
+    width: 56,
+    height: 56,
+    borderRadius: radii.pill,
+    marginRight: spacing.md,
+    backgroundColor: palette.canvasMuted,
   },
-  creatorInfo: {
+  creatorMeta: {
     flex: 1,
   },
   creatorName: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#333',
+    fontSize: 18,
+    fontWeight: '800',
+    color: palette.ink,
+    marginBottom: 2,
   },
   creatorUsername: {
-    fontSize: 14,
-    color: '#666',
+    fontSize: 13,
+    color: palette.inkSoft,
   },
-  followBtn: {
-    backgroundColor: '#667eea',
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-    borderRadius: 20,
+  followButton: {
+    borderRadius: radii.pill,
+    backgroundColor: palette.ink,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
   },
-  followingBtn: {
-    backgroundColor: '#fff',
+  followingButton: {
+    backgroundColor: palette.surfaceTint,
     borderWidth: 1,
-    borderColor: '#667eea',
+    borderColor: palette.lineStrong,
   },
-  followBtnText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: 'bold',
+  followButtonText: {
+    color: palette.white,
+    fontSize: 13,
+    fontWeight: '700',
   },
-  followingBtnText: {
-    color: '#667eea',
+  followingButtonText: {
+    color: palette.ink,
   },
   title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 12,
+    fontSize: 32,
+    lineHeight: 36,
+    fontWeight: '800',
+    color: palette.ink,
+    marginBottom: spacing.md,
   },
   description: {
-    fontSize: 16,
-    color: '#666',
+    fontSize: 15,
     lineHeight: 24,
-    marginBottom: 20,
+    color: palette.inkMuted,
+    marginBottom: spacing.lg,
   },
-  actionsContainer: {
+  metricsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  metricChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 16,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: '#e0e0e0',
-    marginBottom: 24,
+    borderRadius: radii.pill,
+    backgroundColor: palette.surfaceTint,
+    borderWidth: 1,
+    borderColor: palette.line,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
-  actionItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginRight: 24,
+  metricChipActive: {
+    backgroundColor: '#ffe4ea',
+    borderColor: '#ffc8d4',
   },
-  actionText: {
-    fontSize: 14,
-    color: '#666',
-    marginLeft: 8,
+  metricText: {
+    marginLeft: spacing.xs,
+    color: palette.ink,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  sectionCard: {
+    backgroundColor: palette.surfaceStrong,
+    borderRadius: radii.xl,
+    padding: spacing.xl,
+    borderWidth: 1,
+    borderColor: palette.line,
+    ...shadows.soft,
+  },
+  sectionEyebrow: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    color: palette.inkSoft,
+    marginBottom: spacing.xs,
   },
   sectionTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 16,
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '800',
+    color: palette.ink,
+    marginBottom: spacing.lg,
   },
   productCard: {
     flexDirection: 'row',
-    backgroundColor: '#f8f9fa',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
+    alignItems: 'center',
+    backgroundColor: palette.surface,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: palette.line,
+    padding: spacing.md,
+    marginBottom: spacing.md,
   },
   productImage: {
-    width: 80,
-    height: 80,
-    borderRadius: 8,
-    backgroundColor: '#e0e0e0',
+    width: 92,
+    height: 92,
+    borderRadius: radii.md,
+    backgroundColor: palette.canvasMuted,
   },
   productInfo: {
     flex: 1,
-    marginLeft: 12,
-    justifyContent: 'center',
+    marginLeft: spacing.md,
   },
   productTitle: {
     fontSize: 16,
-    fontWeight: '600',
-    color: '#333',
-    marginBottom: 8,
+    fontWeight: '800',
+    color: palette.ink,
+    marginBottom: spacing.xs,
   },
-  productLinkContainer: {
+  productBody: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: palette.inkMuted,
+    marginBottom: spacing.sm,
+  },
+  productLinkRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   productLinkText: {
-    fontSize: 14,
-    color: '#667eea',
-    marginLeft: 4,
+    marginLeft: spacing.xs,
+    color: palette.accentStrong,
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

@@ -4,12 +4,13 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StyleSheet } from 'react-native';
 import { AuthProvider } from './src/contexts/AuthContext';
 import AppNavigator from './src/navigation/AppNavigator';
+import { palette } from './src/theme';
 
 export default function App() {
   return (
     <GestureHandlerRootView style={styles.container}>
       <AuthProvider>
-        <StatusBar style="auto" />
+        <StatusBar style="dark" backgroundColor={palette.canvas} />
         <AppNavigator />
       </AuthProvider>
     </GestureHandlerRootView>
@@ -19,5 +20,6 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: palette.canvas,
   },
 });

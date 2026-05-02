@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
+import { palette, radii, spacing } from '../theme';
 
 interface EmptyStateProps {
   icon?: React.ReactNode;
@@ -19,24 +20,30 @@ export default function EmptyState({ icon, title, description }: EmptyStateProps
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    minHeight: 260,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 40,
+    padding: spacing.xxxl,
+    marginVertical: spacing.xl,
+    marginHorizontal: spacing.md,
+    borderRadius: radii.lg,
+    backgroundColor: palette.surface,
+    borderWidth: 1,
+    borderColor: palette.line,
   },
   iconContainer: {
-    marginBottom: 16,
+    marginBottom: spacing.md,
   },
   title: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 8,
+    fontSize: 20,
+    fontWeight: '700',
+    color: palette.ink,
+    marginBottom: spacing.xs,
     textAlign: 'center',
   },
   description: {
     fontSize: 14,
-    color: '#666',
+    color: palette.inkMuted,
     textAlign: 'center',
     lineHeight: 20,
   },

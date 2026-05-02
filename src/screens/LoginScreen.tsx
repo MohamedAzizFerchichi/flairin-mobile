@@ -1,92 +1,53 @@
-import React, { useState } from 'react';
+import React, { useState } from "react";
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Image,
+  ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Alert,
-  ActivityIndicator,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import * as WebBrowser from 'expo-web-browser';
-import * as AuthSession from 'expo-auth-session';
-import * as Google from 'expo-auth-session/providers/google';
-import Constants from 'expo-constants';
-import { supabase } from '../lib/supabase';
-import { NavigationProp } from '@react-navigation/native';
-
-WebBrowser.maybeCompleteAuthSession();
-
-// Prefer an explicit Expo proxy redirect URI when running in Expo Go
-const EXPO_USERNAME = 'fritchou';
-const EXPO_SLUG = 'Flairin-mobile';
-const PROXY_REDIRECT_URI = `https://auth.expo.io/@${EXPO_USERNAME}/${EXPO_SLUG}`;
-const computedRedirectUri = AuthSession.makeRedirectUri();
-const redirectUri = computedRedirectUri && computedRedirectUri.startsWith('https') ? computedRedirectUri : PROXY_REDIRECT_URI;
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { ArrowRight, Lock, Mail } from "lucide-react-native";
+import { NavigationProp } from "@react-navigation/native";
+import Button from "../components/Button";
+import { signInToSupabaseWithGoogle } from "../lib/googleAuth";
+import { supabase } from "../lib/supabase";
+import {
+  gradients,
+  palette,
+  radii,
+  shadows,
+  spacing,
+} from "../theme";
 
 interface LoginScreenProps {
   navigation: NavigationProp<any>;
 }
 
 export default function LoginScreen({ navigation }: LoginScreenProps) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const { width } = useWindowDimensions();
+  const frameWidth = Math.min(width - spacing.xl * 2, 440);
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  
-  const [request, response, promptAsync] = Google.useAuthRequest({
-    androidClientId: Constants.expoConfig?.extra?.googleAndroidClientId,
-    iosClientId: Constants.expoConfig?.extra?.googleIosClientId,
-    webClientId: Constants.expoConfig?.extra?.googleWebClientId,
-    redirectUri,
-    responseType: 'id_token',
-    scopes: ['openid', 'profile', 'email'],
-  });
 
-  React.useEffect(() => {
-    console.log('[Auth] redirectUri (computed):', redirectUri);
-    console.log('[Auth] request.redirectUri:', request?.redirectUri);
-    console.log('[Auth] makeRedirectUri() default:', AuthSession.makeRedirectUri());
-  }, [request]);
-
-  React.useEffect(() => {
-    if (response) {
-      console.log('[AuthResponse] type:', response.type);
-      if ('params' in response) {
-        console.log('[AuthResponse] params:', response.params);
-      }
-      if (response.type === 'success' && 'authentication' in response) {
-        console.log('[AuthResponse] authentication:', response.authentication);
-      }
-    }
-  }, [response]);
-
-  React.useEffect(() => {
-    if (response?.type === 'success') {
-      const { authentication } = response;
-      handleGoogleSignIn(authentication?.idToken);
-    }
-  }, [response]);
-
-  const handleGoogleSignIn = async (idToken: string | undefined) => {
-    if (!idToken) return;
-    
+  const handleGoogleLogin = async () => {
     try {
       setLoading(true);
-      const { error } = await supabase.auth.signInWithIdToken({
-        provider: 'google',
-        token: idToken,
-      });
+      const result = await signInToSupabaseWithGoogle();
 
-      if (error) {
-        Alert.alert('Error', error.message);
+      if (result === "cancelled") {
+        return;
       }
     } catch (error: any) {
-      Alert.alert('Error', error.message);
+      Alert.alert("Google Sign-In", error.message);
     } finally {
       setLoading(false);
     }
@@ -94,7 +55,7 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
 
   const handleEmailLogin = async () => {
     if (!email || !password) {
-      Alert.alert('Error', 'Please fill in all fields');
+      Alert.alert("Error", "Please fill in all fields");
       return;
     }
 
@@ -106,10 +67,10 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
       });
 
       if (error) {
-        Alert.alert('Error', error.message);
+        Alert.alert("Error", error.message);
       }
     } catch (error: any) {
-      Alert.alert('Error', error.message);
+      Alert.alert("Error", error.message);
     } finally {
       setLoading(false);
     }
@@ -117,97 +78,102 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={styles.container}
     >
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <LinearGradient
-          colors={['#667eea', '#764ba2']}
-          style={styles.gradient}
+      <LinearGradient colors={gradients.hero} style={styles.canvas}>
+        <View style={[styles.orb, styles.orbOne]} />
+        <View style={[styles.orb, styles.orbTwo]} />
+
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          {/* Logo/Brand Section */}
-          <View style={styles.brandSection}>
-            <View style={styles.logoContainer}>
-              <Text style={styles.logoText}>F</Text>
-            </View>
-            <Text style={styles.brandTitle}>Se connecter</Text>
-            <Text style={styles.brandSubtitle}>Accédez à votre espace Flairin</Text>
-          </View>
-
-          {/* Login Form */}
-          <View style={styles.formContainer}>
-            <TouchableOpacity
-              style={styles.googleButton}
-              onPress={() => promptAsync()}
-              disabled={!request || loading}
-            >
-              <Text style={styles.googleIcon}>G</Text>
-              <Text style={styles.googleButtonText}>Continuer avec Google</Text>
-            </TouchableOpacity>
-
-            <View style={styles.infoBox}>
-              <Text style={styles.infoText}>ℹ️ La connexion Google est disponible uniquement pour les comptes visiteurs</Text>
-            </View>
-
-            <View style={styles.divider}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>OU AVEC VOTRE EMAIL</Text>
-              <View style={styles.dividerLine} />
-            </View>
-            
-            <Text style={styles.inputLabel}>📧 Email</Text>
-            <View style={styles.inputContainer}>
-              <TextInput
-                style={styles.input}
-                placeholder="votre@email.com"
-                placeholderTextColor="#999"
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-              />
-            </View>
-
-            <Text style={styles.inputLabel}>🔒 Mot de passe</Text>
-            <View style={styles.inputContainer}>
-              <TextInput
-                style={styles.input}
-                placeholder="••••••••"
-                placeholderTextColor="#999"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-              />
-            </View>
-
-            <TouchableOpacity style={styles.forgotPassword}>
-              <Text style={styles.forgotPasswordText}>Mot de passe oublié ?</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.loginButton}
-              onPress={handleEmailLogin}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={styles.loginButtonText}>Se connecter</Text>
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.signUpLink}
-              onPress={() => navigation.navigate('Register')}
-            >
-              <Text style={styles.signUpText}>
-                Pas encore de compte ?{' '}
-                <Text style={styles.signUpTextBold}>S'inscrire</Text>
+          <View style={[styles.frame, { width: frameWidth }]}>
+            <View style={styles.formPanel}>
+              <Text style={styles.formEyebrow}>Welcome back</Text>
+              <Text style={styles.formTitle}>Sign in to your account</Text>
+              <Text style={styles.formSubtitle}>
+                Continue with Google or use your email and password.
               </Text>
-            </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.googleButton}
+                onPress={handleGoogleLogin}
+                disabled={loading}
+                activeOpacity={0.92}
+              >
+                <View style={styles.googleIconWrap}>
+                  <Text style={styles.googleIcon}>G</Text>
+                </View>
+                <Text style={styles.googleButtonText}>Continuer avec Google</Text>
+                <ArrowRight size={18} color={palette.ink} />
+              </TouchableOpacity>
+
+              <View style={styles.helperCard}>
+                <Text style={styles.helperText}>
+                  Google sign-in is available for visitor accounts and keeps the
+                  native in-app account picker flow.
+                </Text>
+              </View>
+
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>or use email</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              <Text style={styles.fieldLabel}>Email</Text>
+              <View style={styles.inputShell}>
+                <Mail size={18} color={palette.inkSoft} />
+                <TextInput
+                  style={styles.input}
+                  placeholder="name@example.com"
+                  placeholderTextColor={palette.inkSoft}
+                  value={email}
+                  onChangeText={setEmail}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="email-address"
+                />
+              </View>
+
+              <Text style={styles.fieldLabel}>Password</Text>
+              <View style={styles.inputShell}>
+                <Lock size={18} color={palette.inkSoft} />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter your password"
+                  placeholderTextColor={palette.inkSoft}
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry
+                />
+              </View>
+
+              <TouchableOpacity style={styles.ghostLink}>
+                <Text style={styles.ghostLinkText}>Forgot password?</Text>
+              </TouchableOpacity>
+
+              <Button
+                title="Se connecter"
+                onPress={handleEmailLogin}
+                loading={loading}
+                style={styles.primaryButton}
+              />
+
+              <TouchableOpacity
+                style={styles.switchRow}
+                onPress={() => navigation.navigate("Register")}
+              >
+                <Text style={styles.switchText}>No account yet?</Text>
+                <Text style={styles.switchCta}>Create one</Text>
+              </TouchableOpacity>
+            </View>
           </View>
-        </LinearGradient>
-      </ScrollView>
+        </ScrollView>
+      </LinearGradient>
     </KeyboardAvoidingView>
   );
 }
@@ -215,152 +181,182 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: palette.ink,
+  },
+  canvas: {
+    flex: 1,
   },
   scrollContent: {
     flexGrow: 1,
+    justifyContent: "center",
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xxxl,
   },
-  gradient: {
-    flex: 1,
-    paddingHorizontal: 20,
-    backgroundColor: '#f8f9fa',
+  orb: {
+    position: "absolute",
+    borderRadius: radii.pill,
+    backgroundColor: "rgba(255,255,255,0.08)",
   },
-  brandSection: {
-    alignItems: 'center',
-    marginTop: 60,
-    marginBottom: 40,
+  orbOne: {
+    top: 120,
+    right: -40,
+    width: 200,
+    height: 200,
   },
-  logoContainer: {
-    width: 64,
-    height: 64,
-    borderRadius: 16,
-    backgroundColor: '#2c3e50',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 20,
+  orbTwo: {
+    bottom: 80,
+    left: -30,
+    width: 160,
+    height: 160,
   },
-  logoText: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#fff',
+  frame: {
+    alignSelf: "center",
+    justifyContent: "center",
   },
-  brandTitle: {
+  formPanel: {
+    width: "100%",
+    maxWidth: 420,
+    alignSelf: "center",
+    backgroundColor: palette.surfaceStrong,
+    borderRadius: radii.xl,
+    padding: spacing.xl,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.2)",
+    ...shadows.card,
+  },
+  formEyebrow: {
+    color: palette.accentStrong,
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.8,
+    textTransform: "uppercase",
+    marginBottom: spacing.xs,
+  },
+  formTitle: {
+    color: palette.ink,
     fontSize: 28,
-    fontWeight: 'bold',
-    color: '#2c3e50',
-    marginBottom: 8,
+    lineHeight: 32,
+    fontWeight: "800",
+    marginBottom: spacing.xs,
   },
-  brandSubtitle: {
+  formSubtitle: {
+    color: palette.inkMuted,
     fontSize: 14,
-    color: '#6c757d',
-  },
-  formContainer: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    padding: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3,
-    marginBottom: 40,
+    lineHeight: 22,
+    marginBottom: spacing.xl,
   },
   googleButton: {
-    backgroundColor: '#fff',
-    borderRadius: 8,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    minHeight: 58,
+    backgroundColor: palette.surface,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
     borderWidth: 1,
-    borderColor: '#dadce0',
-    marginBottom: 16,
+    borderColor: palette.lineStrong,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    ...shadows.soft,
+  },
+  googleIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: palette.accentSoft,
   },
   googleIcon: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginRight: 12,
-    color: '#4285f4',
+    color: palette.accentStrong,
+    fontSize: 18,
+    fontWeight: "800",
   },
   googleButtonText: {
-    color: '#3c4043',
+    flex: 1,
+    color: palette.ink,
     fontSize: 15,
-    fontWeight: '500',
+    fontWeight: "700",
+    marginHorizontal: spacing.md,
   },
-  infoBox: {
-    backgroundColor: '#e7f3ff',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 20,
+  helperCard: {
+    marginTop: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: palette.surfaceTint,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: palette.line,
   },
-  infoText: {
-    color: '#0066cc',
-    fontSize: 12,
-    lineHeight: 18,
+  helperText: {
+    color: palette.inkMuted,
+    fontSize: 13,
+    lineHeight: 20,
   },
-  divider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 20,
+  dividerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginVertical: spacing.xl,
   },
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: '#e9ecef',
+    backgroundColor: palette.line,
   },
   dividerText: {
-    marginHorizontal: 12,
-    color: '#6c757d',
-    fontSize: 11,
-    fontWeight: '500',
+    marginHorizontal: spacing.md,
+    color: palette.inkSoft,
+    fontSize: 12,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
   },
-  inputLabel: {
-    fontSize: 14,
-    color: '#495057',
-    marginBottom: 8,
-    fontWeight: '500',
+  fieldLabel: {
+    color: palette.ink,
+    fontSize: 13,
+    fontWeight: "700",
+    marginBottom: spacing.xs,
   },
-  inputContainer: {
-    marginBottom: 16,
+  inputShell: {
+    minHeight: 56,
+    borderRadius: radii.md,
+    backgroundColor: palette.surface,
+    borderWidth: 1,
+    borderColor: palette.line,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.md,
+    flexDirection: "row",
+    alignItems: "center",
   },
   input: {
-    backgroundColor: '#f8f9fa',
-    borderRadius: 8,
-    padding: 14,
+    flex: 1,
+    marginLeft: spacing.sm,
+    color: palette.ink,
     fontSize: 15,
-    color: '#212529',
-    borderWidth: 1,
-    borderColor: '#dee2e6',
+    paddingVertical: spacing.md,
   },
-  forgotPassword: {
-    alignItems: 'flex-end',
-    marginBottom: 20,
+  ghostLink: {
+    alignSelf: "flex-end",
+    marginBottom: spacing.lg,
   },
-  forgotPasswordText: {
-    color: '#667eea',
+  ghostLinkText: {
+    color: palette.accentStrong,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  primaryButton: {
+    marginBottom: spacing.lg,
+  },
+  switchRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  switchText: {
+    color: palette.inkMuted,
     fontSize: 14,
   },
-  loginButton: {
-    backgroundColor: '#2c3e50',
-    borderRadius: 8,
-    padding: 16,
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  loginButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  signUpLink: {
-    alignItems: 'center',
-  },
-  signUpText: {
-    color: '#6c757d',
+  switchCta: {
+    marginLeft: spacing.xs,
+    color: palette.ink,
     fontSize: 14,
-  },
-  signUpTextBold: {
-    color: '#667eea',
-    fontWeight: 'bold',
+    fontWeight: "800",
   },
 });
-

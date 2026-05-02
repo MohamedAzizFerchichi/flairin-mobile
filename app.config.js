@@ -1,10 +1,21 @@
-import 'dotenv/config';
+import fs from "node:fs";
+import "dotenv/config";
+
+const googleIosClientId = process.env.GOOGLE_IOS_CLIENT_ID;
+const googleIosUrlScheme = googleIosClientId
+  ? `com.googleusercontent.apps.${googleIosClientId.replace(".apps.googleusercontent.com", "")}`
+  : undefined;
+const googleServicesFile = fs.existsSync("./google-services.json")
+  ? "./google-services.json"
+  : undefined;
+const googleServiceInfoPlist = fs.existsSync("./GoogleService-Info.plist")
+  ? "./GoogleService-Info.plist"
+  : undefined;
 
 export default {
   expo: {
     name: "Flairin mobile",
     slug: "Flairin-mobile",
-    owner: "fritchou",
     version: "1.0.0",
     orientation: "portrait",
     icon: "./assets/icon.png",
@@ -12,7 +23,7 @@ export default {
     splash: {
       image: "./assets/splash.png",
       resizeMode: "contain",
-      backgroundColor: "#667eea"
+      backgroundColor: "#122033"
     },
     assetBundlePatterns: [
       "**/*"
@@ -20,15 +31,19 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.flairin.mobile",
+      ...(googleServiceInfoPlist
+        ? { googleServicesFile: googleServiceInfoPlist }
+        : {}),
       infoPlist: {
         NSCameraUsageDescription: "Allow Flairin to access your camera to take photos.",
         NSPhotoLibraryUsageDescription: "Allow Flairin to access your photo library to select photos."
       }
     },
     android: {
+      ...(googleServicesFile ? { googleServicesFile } : {}),
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
-        backgroundColor: "#667eea"
+        backgroundColor: "#122033"
       },
       package: "com.flairin.mobile",
       permissions: [
@@ -40,21 +55,23 @@ export default {
     web: {
       favicon: "./assets/favicon.png"
     },
-    scheme: "linkcreator",
+    scheme: "flairin",
     extra: {
       eas: {
-        projectId: "your-project-id-here"
+        projectId: "49876a25-692a-4183-9ada-fedb1138dbb7"
       },
       supabaseUrl: process.env.SUPABASE_URL,
       supabaseAnonKey: process.env.SUPABASE_ANON_KEY,
       googleWebClientId: process.env.GOOGLE_WEB_CLIENT_ID,
       googleIosClientId: process.env.GOOGLE_IOS_CLIENT_ID,
       googleAndroidClientId: process.env.GOOGLE_ANDROID_CLIENT_ID,
-      // Add this to help with Expo Go OAuth
-      useProxy: true,
     },
     plugins: [
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "@react-native-google-signin/google-signin",
+        googleIosUrlScheme ? { iosUrlScheme: googleIosUrlScheme } : {},
+      ],
     ]
   }
 };

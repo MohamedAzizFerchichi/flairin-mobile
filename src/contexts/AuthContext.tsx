@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { signOutFromGoogle } from '../lib/googleAuth';
 
 interface AuthContextType {
   user: User | null;
@@ -48,6 +49,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signOut = async () => {
+    await signOutFromGoogle();
     await supabase.auth.signOut();
   };
 
